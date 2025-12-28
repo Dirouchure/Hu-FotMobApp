@@ -1,0 +1,80 @@
+version: '3.8'
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: hu-fotmob-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-your_secure_password}
+      MYSQL_DATABASE: hu_fotmob_db
+      MYSQL_USER: ${DB_USER:-fotmob_user}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-your_secure_password}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+    networks:
+      - fotmob-network
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: hu-fotmob-backend
+    restart: unless-stopped
+    depends_on:
+      - mysql
+    environment:
+      NODE_ENV: production
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: ${DB_USER:-fotmob_user}
+      DB_PASSWORD: ${DB_PASSWORD:-your_secure_password}
+      DB_NAME: hu_fotmob_db
+      JWT_SECRET: ${JWT_SECRET:-your_jwt_secret}
+      EMAIL_HOST: ${EMAIL_HOST}
+      EMAIL_PORT: ${EMAIL_PORT}
+      EMAIL_USER: ${EMAIL_USER}
+      EMAIL_PASS: ${EMAIL_PASS}
+    ports:
+      - "5000:5000"
+    volumes:
+      - uploads:/app/uploads
+      - logs:/app/logs
+      - backups:/app/backups
+    networks:
+      - fotmob-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  nginx:
+    image: nginx:alpine
+    container_name: hu-fotmob-nginx
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deployment/nginx.conf:/etc/nginx/conf.d/default.conf
+      - ./client/build:/var/www/hu-fotmob/client/build
+      - ./server/uploads:/var/www/hu-fotmob/server/uploads
+      - ./ssl_certs:/etc/letsencrypt
+    networks:
+      - fotmob-network
+
+volumes:
+  mysql_data:
+  uploads:
+  logs:
+  backups:
+
+networks:
+  fotmob-network:
+    driver: bridge
